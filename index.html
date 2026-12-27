@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>صعود</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;font-family:Tahoma,sans-serif;background:#9fc3df}
+canvas{display:block}
+.ui{position:fixed;color:#fff;text-shadow:0 1px 4px #000a}
+#h{top:calc(12px + env(safe-area-inset-top));right:16px;font-size:26px;font-weight:bold}
+button{border:2px solid #fff9;background:#1c2a3899;color:#fff;font:bold 15px Tahoma;touch-action:none}
+#jump{position:fixed;right:22px;bottom:calc(30px + env(safe-area-inset-bottom));width:86px;height:86px;border-radius:50%}
+#back{position:fixed;left:14px;top:calc(12px + env(safe-area-inset-top));padding:8px 12px;border-radius:8px}
+#stick{left:24px;bottom:calc(30px + env(safe-area-inset-bottom));width:110px;height:110px;border-radius:50%;border:2px solid #fff8}
+#knob{position:absolute;left:33px;top:33px;width:44px;height:44px;border-radius:50%;background:#fffb}
+#msg{top:70px;width:100%;text-align:center}
+</style>
+</head>
+<body>
+<div id="h" class="ui">۰ متر</div>
+<div id="msg" class="ui">چپ: حرکت · راست: چرخاندن دوربین</div>
+<div id="stick" class="ui"><div id="knob"></div></div>
+<button id="jump">پرش</button>
+<button id="back">برگشت به ذخیره</button>
+<script src="three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+if(!window.THREE){$('msg').textContent='فایل three.min.js پیدا نشد.';}
+const R=new THREE.WebGLRenderer({antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,1.75));
+R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;
+R.outputEncoding=THREE.sRGBEncoding;
+R.toneMapping=THREE.ACESFilmicToneMapping;
+document.body.appendChild(R.domElement);
+const S=new THREE.Scene();
+S.background=new THREE.Color(0x9fc3df);
+S.fog=new THREE.Fog(0x9fc3df,35,140);
+const C=new THREE.PerspectiveCamera(65,1,.1,300);
+function resize(){R.setSize(innerWidth,innerHeight);C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix();}
+addEventListener('resize',resize);resize();
+S.add(new THREE.HemisphereLight(0xcfe6ff,0x6b5a45,.75));
+const sun=new THREE.DirectionalLight(0xffe4bd,1.5);
+sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.bias=-.001;
+Object.assign(sun.shadow.camera,{left:-18,right:18,top:18,bottom:-18,far:80});
+S.add(sun,sun.target);
+
+// Procedural textures: grain noise plus plank or panel seams
+function tex(base,seam,planks){
+  const c=document.createElement('canvas');c.width=c.height=256;
+  const g=c.getContext('2d');g.fillStyle=base;g.fillRect(0,0,256,256);
+  for(let i=0;i<5000;i++){
+    g.fillStyle=Math.random()<.5?'rgba(0,0,0,.12)':'rgba(255,255,255,.09)';
+    g.fillRect(Math.random()*256,Math.random()*256,planks?22:3,planks?1:3);
+  }
+  g.fillStyle=seam;
+  for(let y=0;y<256;y+=planks?52:128)g.fillRect(0,y,256,3);
+  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;
+  t.anisotropy=4;return t;
+}
+const mat=(map,roughness,metalness)=>new THREE.MeshStandardMaterial({map,roughness,metalness});
+const wood=mat(tex('#8a5a32','#3d2614',true),.8,0);
+const stone=mat(tex('#8d8a84','#5b5954'),.95,0);
+const metal=mat(tex('#6f7f8c','#333d45'),.35,.6);
+const rust=mat(tex('#9a4a2a','#4c2314'),.6,.35);
+const gold=mat(tex('#d9a93a','#8a6616'),.3,.7);
+
+const boxes=[];
+function box(x,y,z,w,h,d,m){
+  const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);
+  o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;S.add(o);
+  const b={o,hx:w/2,hy:h/2,hz:d/2};boxes.push(b);return b;
+}
+box(0,-1,0,80,2,80,stone);
+for(let i=0;i<45;i++){ // distant buildings for scale
+  const a=i/45*Math.PI*2,h=8+Math.random()*40,r=55+Math.random()*30;
+  const o=new THREE.Mesh(new THREE.BoxGeometry(7,h,7),stone);
+  o.position.set(Math.cos(a)*r,h/2,Math.sin(a)*r);S.add(o);
+}
+const N=150,movers=[];
+let y=0;
+for(let i=1;i<=N;i++){
+  const a=i*.4,save=i%15===0,move=!save&&i%7===0;
+  y+=.9+(i%3)*.12;
+  const x=Math.cos(a)*9,z=Math.sin(a)*9;
+  const s=save?3:Math.max(1.4,2.3-i*.006);
+  const m=i===N||save?gold:[wood,stone,metal,rust][Math.floor(i/8)%4];
+  const b=box(x,y-.25,z,s,.5,s,m);
+  if(save)b.save=true;
+  if(move)movers.push({b,x,z,a,p:i});
+  if(i===N)b.end=true;
+}
+const col=new THREE.Mesh(new THREE.CylinderGeometry(2,2,y,24),metal);
+col.position.y=y/2;col.castShadow=col.receiveShadow=true;S.add(col);
+
+// Player
+const P=new THREE.Group();S.add(P);
+const lam=c=>new THREE.MeshStandardMaterial({color:c,roughness:.8});
+function part(g,c,px,py){const o=new THREE.Mesh(g,lam(c));o.position.set(px,py,0);o.castShadow=true;P.add(o);return o;}
+const legG=new THREE.BoxGeometry(.2,.7,.24);legG.translate(0,-.35,0);
+const legs=[part(legG,0x26384f,-.14,.7),part(legG,0x26384f,.14,.7)];
+part(new THREE.BoxGeometry(.56,.66,.32),0xc63d2f,0,1.04);
+part(new THREE.SphereGeometry(.22,20,16),0xd9a47c,0,1.6);
+const arms=[part(legG,0xc63d2f,-.39,1.34),part(legG,0xc63d2f,.39,1.34)];
+
+const pos=new THREE.Vector3(9,0,0),spawn=pos.clone();
+let vy=0,ground=false,yaw=Math.atan2(.7,-3.5),pitch=.4,jumpT=0,best=0,walk=0;
+const input={x:0,y:0},keys={};
+const HW=.3,H=1.75;
+const hit=b=>{const q=b.o.position;return Math.abs(pos.x-q.x)<b.hx+HW&&Math.abs(pos.z-q.z)<b.hz+HW&&pos.y<q.y+b.hy-.001&&pos.y+H>q.y-b.hy;};
+
+function axis(k,h,d){
+  pos[k]+=d;
+  for(const b of boxes)if(hit(b))pos[k]=b.o.position[k]-Math.sign(d)*(b[h]+HW+.001);
+}
+let time=0,on=null;
+function step(dt){
+  time+=dt;
+  for(const m of movers){
+    const off=Math.sin(time*1.2+m.p)*1.3,q=m.b.o.position;
+    const nx=m.x+Math.cos(m.a)*off,nz=m.z+Math.sin(m.a)*off;
+    if(on===m.b){pos.x+=nx-q.x;pos.z+=nz-q.z;}
+    q.x=nx;q.z=nz;
+  }
+  let ix=input.x+(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  let iy=input.y+(keys.KeyW?1:0)-(keys.KeyS?1:0);
+  const l=Math.max(1,Math.hypot(ix,iy));ix/=l;iy/=l;
+  const dx=(Math.cos(yaw)*ix-Math.sin(yaw)*iy)*5.5*dt;
+  const dz=(-Math.sin(yaw)*ix-Math.cos(yaw)*iy)*5.5*dt;
+  if(dx)axis('x','hx',dx);
+  if(dz)axis('z','hz',dz);
+  jumpT-=dt;
+  if(jumpT>0&&ground){vy=8.6;jumpT=0;}
+  vy=Math.max(vy-22*dt,-30);
+  pos.y+=vy*dt;ground=false;on=null;
+  for(const b of boxes)if(hit(b)){
+    const q=b.o.position;
+    if(vy<=0){
+      pos.y=q.y+b.hy;ground=true;on=b;
+      if(b.save&&q.y>spawn.y){spawn.set(q.x,q.y+b.hy,q.z);$('msg').textContent='ذخیره شد ✓';}
+      if(b.end)$('msg').textContent='تبریک! به قله رسیدی 🏆';
+    }else pos.y=q.y-b.hy-H;
+    vy=0;
+  }
+  if(dx||dz){P.rotation.y=Math.atan2(dx,dz);walk+=dt*11;}
+  const sw=!ground?.9:(dx||dz)?Math.sin(walk)*.8:0;
+  legs[0].rotation.x=sw;legs[1].rotation.x=-sw;
+  arms[0].rotation.x=-sw;arms[1].rotation.x=sw;
+}
+let last=performance.now();
+function frame(now){
+  let dt=Math.min((now-last)/1000,.05);last=now;
+  while(dt>0){step(Math.min(dt,1/90));dt-=1/90;}
+  P.position.copy(pos);
+  C.position.set(pos.x+Math.sin(yaw)*Math.cos(pitch)*6,pos.y+1.3+Math.sin(pitch)*6,pos.z+Math.cos(yaw)*Math.cos(pitch)*6);
+  C.lookAt(pos.x,pos.y+1.3,pos.z);
+  sun.position.set(pos.x+14,pos.y+28,pos.z+10);sun.target.position.copy(pos);
+  const m=Math.round(pos.y);best=Math.max(best,m);
+  $('h').textContent=m.toLocaleString('fa')+' متر (رکورد '+best.toLocaleString('fa')+')';
+  R.render(S,C);requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Touch: left half moves, right half turns the camera
+let mv=null,lk=null;
+const cv=R.domElement,st=$('stick');
+st.style.pointerEvents='none';
+cv.onpointerdown=e=>{
+  cv.setPointerCapture(e.pointerId);
+  const p={id:e.pointerId,x:e.clientX,y:e.clientY};
+  if(e.clientX<innerWidth/2)mv=p;else lk=p;
+};
+cv.onpointermove=e=>{
+  if(mv&&e.pointerId===mv.id){
+    let x=(e.clientX-mv.x)/45,y=(e.clientY-mv.y)/45;
+    const l=Math.max(1,Math.hypot(x,y));x/=l;y/=l;
+    input.x=x;input.y=-y;
+    $('knob').style.transform=`translate(${x*33}px,${y*33}px)`;
+  }else if(lk&&e.pointerId===lk.id){
+    yaw-=(e.clientX-lk.x)*.008;
+    pitch=Math.min(1.2,Math.max(-.1,pitch+(e.clientY-lk.y)*.005));
+    lk.x=e.clientX;lk.y=e.clientY;
+  }
+};
+cv.onpointerup=cv.onpointercancel=e=>{
+  if(mv&&e.pointerId===mv.id){mv=null;input.x=input.y=0;$('knob').style.transform='';}
+  if(lk&&e.pointerId===lk.id)lk=null;
+};
+$('jump').onpointerdown=()=>jumpT=.15;
+$('back').onclick=()=>{pos.copy(spawn);vy=0;};
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space')jumpT=.15;});
+addEventListener('keyup',e=>keys[e.code]=false);
+</script>
+</body>
+</html>
