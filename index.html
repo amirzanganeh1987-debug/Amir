@@ -28,7 +28,7 @@ button{border:2px solid #fff9;background:#1c2a3899;color:#fff;font:bold 15px Tah
 const $=id=>document.getElementById(id);
 if(!window.THREE){$('msg').textContent='فایل three.min.js پیدا نشد.';}
 const R=new THREE.WebGLRenderer({antialias:true});
-R.setPixelRatio(Math.min(devicePixelRatio,1.75));
+R.setPixelRatio(Math.min(devicePixelRatio,2));
 R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;
 R.outputEncoding=THREE.sRGBEncoding;
 R.toneMapping=THREE.ACESFilmicToneMapping;
@@ -41,7 +41,7 @@ function resize(){R.setSize(innerWidth,innerHeight);C.aspect=innerWidth/innerHei
 addEventListener('resize',resize);resize();
 S.add(new THREE.HemisphereLight(0xcfe6ff,0x6b5a45,.55));
 const sun=new THREE.DirectionalLight(0xffe4bd,1.15);
-sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.bias=-.001;
+sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.001;
 Object.assign(sun.shadow.camera,{left:-18,right:18,top:18,bottom:-18,far:80});
 S.add(sun,sun.target);
 
@@ -56,9 +56,9 @@ function tex(base,seam,planks){
   g.fillStyle=seam;
   for(let y=0;y<256;y+=planks?52:128)g.fillRect(0,y,256,3);
   const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;
-  t.anisotropy=4;return t;
+  t.anisotropy=8;return t;
 }
-const mat=(map,roughness,metalness)=>new THREE.MeshStandardMaterial({map,roughness,metalness});
+const mat=(map,roughness,metalness)=>new THREE.MeshStandardMaterial({map,roughness,metalness,bumpMap:map,bumpScale:.04});
 const wood=mat(tex('#8a5a32','#3d2614',true),.8,0);
 const stone=mat(tex('#8d8a84','#5b5954'),.95,0);
 const metal=mat(tex('#6f7f8c','#333d45'),.35,.6);
@@ -110,6 +110,74 @@ for(let i=1;i<=N;i++){
 const col=new THREE.Mesh(new THREE.CylinderGeometry(2,2,y,24),metal);
 col.position.y=y/2;col.castShadow=col.receiveShadow=true;S.add(col);
 
+// Biomes: sky, horizon, sunlight, platform top, accent, particle, particle fall speed
+const TOP=y,BIO=[
+['جنگل',0x4f8fd0,0xbfe0ea,0xffe4bd,0x4f8a35,0x2f6b2a,0x9ccc55,.8],
+['صحرا',0x3f86c8,0xf2d3a0,0xffd08a,0xd9b36a,0x5e8a48,0xe8c98a,.3],
+['آتشفشان',0x2a0f14,0xd0552a,0xff8a50,0x3a3136,0xff5a1f,0xff8c2a,-1.4],
+['باغ شکوفه',0x6f8fe0,0xffd1dc,0xfff0e0,0xe58fb0,0xf7a8c4,0xffc4da,.7],
+['قطب برفی',0x6d93b8,0xe3eef5,0xdcecff,0xf4f9ff,0x8fd8ff,0xffffff,1.3],
+['غروب کریستال',0x2b1b52,0xf08a6a,0xffa878,0x6b4b9a,0xc36bff,0xe0a0ff,-.4],
+['شب شفق',0x040a22,0x1f7a6a,0x9fd8ff,0x1f5f66,0x3dffc0,0x8affd8,-.2],
+['فضا',0x000005,0x141436,0xcfd8ff,0x9aa0b0,0x7f8cff,0xffffff,.05]];
+const sky=new THREE.Mesh(new THREE.SphereGeometry(200,24,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
+uniforms:{a:{value:new THREE.Color(BIO[0][1])},b:{value:new THREE.Color(BIO[0][2])},sd:{value:new THREE.Vector3(14,28,10).normalize()}},
+vertexShader:'varying vec3 v;void main(){v=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+fragmentShader:'uniform vec3 a,b,sd;varying vec3 v;void main(){vec3 c=mix(b,a,smoothstep(-.1,.7,v.y));float s=max(dot(v,sd),0.);c+=vec3(1.,.85,.6)*(pow(s,600.)+pow(s,12.)*.2);gl_FragColor=vec4(c,1.);}'}));
+S.add(sky);
+const std=(c,e)=>new THREE.MeshStandardMaterial({color:c,roughness:.85,flatShading:true,emissive:e?c:0,emissiveIntensity:.6});
+const tops=BIO.map(b=>std(b[4]));
+for(const b of boxes)if(b.zone!==undefined&&!b.save&&!b.end&&(!b.type||b.type==='narrow'||b.type==='spin')){
+  const t=new THREE.Mesh(new THREE.BoxGeometry(b.hx*2+.08,.1,b.hz*2+.08),tops[b.zone]);
+  t.position.y=b.hy-.045;t.receiveShadow=true;b.o.add(t);
+}
+boxes[0].o.material=mat(tex('#4f7a37','#4a7434'),1,0);
+const rock=new THREE.ConeGeometry(1,1,7),ball=new THREE.IcosahedronGeometry(1,1),cyl=new THREE.CylinderGeometry(1,1,1,8),gem=new THREE.OctahedronGeometry(1);
+function deco(g,geo,m,x,py,z,sx,sy,sz){const o=new THREE.Mesh(geo,m);o.position.set(x,py,z);o.scale.set(sx,sy,sz);g.add(o);return o;}
+const trunk=std(0x6b4527),dark=std(0x4a3d38),cloud=std(0xffffff);
+BIO.forEach((b,k)=>{
+  const acc=std(b[5],k===2||k>4),top=tops[k];
+  for(let i=0;i<9;i++){
+    const g=new THREE.Group(),a=i*.7+k,r=19+Math.random()*16,s=2+Math.random()*2.5;
+    g.position.set(Math.cos(a)*r,TOP*(k+(i+.5)/9)/8+2,Math.sin(a)*r);
+    deco(g,rock,dark,0,-s*.8,0,s,s*1.6,s).rotation.x=Math.PI;
+    deco(g,cyl,top,0,.1,0,s,.3,s);
+    for(let j=0;j<3;j++){
+      const x=(j-1)*s*.5,z=(j%2-.5)*s*.6,h=1+Math.random()*1.5;
+      if(k===0||k===3){deco(g,cyl,trunk,x,h/2,z,.14,h,.14);deco(g,ball,acc,x,h+.3,z,.8,.9,.8);}
+      else if(k===1){deco(g,cyl,acc,x,h/2,z,.22,h,.22);deco(g,cyl,acc,x+.4,h*.6,z,.13,h*.5,.13);}
+      else if(k===4){deco(g,cyl,trunk,x,.3,z,.15,.6,.15);deco(g,rock,top,x,h*.5+.6,z,.7,h+.4,.7);}
+      else deco(g,gem,acc,x,h*.7,z,.35,h,.35);
+    }
+    if(i%3===0)for(let j=0;j<4;j++)if(k<5)deco(g,ball,cloud,j*1.5-2,-s*2.5,s*2,1.4,.7,1.1);
+    S.add(g);
+  }
+});
+function cloudPoints(n,spread,size){
+  const p=new Float32Array(n*3);for(let i=0;i<n*3;i++)p[i]=(Math.random()-.5)*spread;
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(p,3));
+  const o=new THREE.Points(g,new THREE.PointsMaterial({size,transparent:true,depthWrite:false,fog:false}));
+  o.frustumCulled=false;S.add(o);return o;
+}
+const flakes=cloudPoints(350,30,.11),stars=cloudPoints(700,230,.7),tmp=new THREE.Color();
+let biome=-1;
+function scenery(dt){
+  const k=Math.max(0,Math.min(7,Math.floor(pos.y/(TOP/8)))),b=BIO[k],t=Math.min(1,dt*1.5);
+  if(k!==biome){biome=k;$('msg').textContent='بایوم '+(k+1).toLocaleString('fa')+': '+b[0]+' · '+ZONES[k];}
+  const u=sky.material.uniforms;
+  u.a.value.lerp(tmp.set(b[1]),t);u.b.value.lerp(tmp.set(b[2]),t);
+  S.fog.color.copy(u.b.value);sun.color.lerp(tmp.set(b[3]),t);
+  flakes.material.color.lerp(tmp.set(b[6]),t);
+  const p=flakes.geometry.attributes.position;
+  for(let i=0;i<p.count;i++){
+    let v=p.getY(i)-b[7]*dt*2;if(v<-15)v+=30;if(v>15)v-=30;
+    p.setY(i,v);p.setX(i,p.getX(i)+Math.sin(time+i)*dt*.4);
+  }
+  p.needsUpdate=true;flakes.position.copy(pos);
+  sky.position.copy(C.position);stars.position.copy(C.position);
+  stars.material.opacity+=((k>4?1:0)-stars.material.opacity)*t;
+}
+
 // Jointed player
 const P=new THREE.Group(),body=new THREE.Group();P.add(body);S.add(P);
 const lam=c=>new THREE.MeshStandardMaterial({color:c,roughness:.85});
@@ -140,10 +208,14 @@ const pos=new THREE.Vector3(9,0,0),spawn=pos.clone();
 let vy=0,ground=false,yaw=Math.atan2(.7,-3.5),pitch=.4,jumpT=0,best=0,walk=0,squash=0,face=yaw+Math.PI,vx=0,vz=0,kx=0,kz=0,coyote=0,won=false,zone=-1,time=0,on=null,speed=0;
 const input={x:0,y:0},keys={};
 const HW=.3,H=1.75;
-const hit=b=>{const q=b.o.position;return Math.abs(pos.x-q.x)<b.hx+HW&&Math.abs(pos.z-q.z)<b.hz+HW&&pos.y<q.y+b.hy-.001&&pos.y+H>q.y-b.hy;};
+const hit=b=>{const q=b.o.position;return Math.abs(pos.x-q.x)<b.hx+HW&&Math.abs(pos.z-q.z)<b.hz+HW&&pos.y<q.y+b.hy-1e-6&&pos.y+H>q.y-b.hy;};
 function axis(k,h,d){
   pos[k]+=d;
-  for(const b of boxes)if(hit(b))pos[k]=b.o.position[k]-Math.sign(d)*(b[h]+HW+.001);
+  for(const b of boxes)if(hit(b)){
+    const top=b.o.position.y+b.hy;
+    if(vy<=0&&top-pos.y<.2){pos.y=top;continue;}
+    pos[k]=b.o.position[k]-Math.sign(d)*(b[h]+HW+.001);
+  }
 }
 function step(dt){
   time+=dt;
@@ -153,6 +225,7 @@ function step(dt){
     if(m.b.type==='lift')ny+=s*.55;else{nx+=Math.cos(m.a)*s*1.4;nz+=Math.sin(m.a)*s*1.4;}
     if(on===m.b){pos.x+=nx-q.x;pos.y+=ny-q.y;pos.z+=nz-q.z;}
     q.set(nx,ny,nz);
+    if(on===m.b)pos.y=ny+m.b.hy;
   }
   for(const b of boxes)if(b.type==='crumble'&&b.t>0){
     b.t+=dt;const q=b.o.position;
@@ -182,7 +255,7 @@ function step(dt){
       if(!was&&fall<-6){squash=1;puff(8);}
       if(b.type==='crumble'&&!b.t)b.t=dt;
       if(b.save&&q.y>spawn.y){spawn.set(q.x,pos.y,q.z);$('msg').textContent='ذخیره شد ✓';}
-      if(b.zone!==undefined&&b.zone!==zone){zone=b.zone;$('msg').textContent='مرحله '+(zone+1).toLocaleString('fa')+': '+ZONES[zone];}
+      
       if(b.end&&!won){won=true;$('msg').textContent='تبریک! به قله رسیدی 🏆';}
     }else pos.y=q.y-b.hy-H;
     vy=0;
@@ -220,17 +293,17 @@ function animate(dt){
     if(p.life<=0){S.remove(p.o);p.o.geometry.dispose();p.o.material.dispose();dust.splice(i,1);}
   }
 }
-let last=performance.now();
+let last=performance.now(),acc=0;
 function frame(now){
   let dt=Math.min((now-last)/1000,.05);last=now;
-  while(dt>0){step(Math.min(dt,1/90));dt-=1/90;}
+  acc+=dt;while(acc>=1/120){step(1/120);acc-=1/120;}
   P.position.copy(pos);animate(Math.min((now-(frame.p||now))/1000,.05));frame.p=now;
   C.position.set(pos.x+Math.sin(yaw)*Math.cos(pitch)*6,pos.y+1.3+Math.sin(pitch)*6,pos.z+Math.cos(yaw)*Math.cos(pitch)*6);
   C.lookAt(pos.x,pos.y+1.3,pos.z);
   sun.position.set(pos.x+14,pos.y+28,pos.z+10);sun.target.position.copy(pos);
   const m=Math.round(pos.y);best=Math.max(best,m);
   $('h').textContent=m.toLocaleString('fa')+' متر (رکورد '+best.toLocaleString('fa')+')';
-  R.render(S,C);requestAnimationFrame(frame);
+  scenery(Math.min(.05,(now-(frame.s||now))/1000));frame.s=now;R.render(S,C);requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
