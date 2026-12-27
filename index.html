@@ -14,7 +14,7 @@ button{border:2px solid #fff9;background:#1c2a3899;color:#fff;font:bold 15px Tah
 #back{position:fixed;left:14px;top:calc(12px + env(safe-area-inset-top));padding:8px 12px;border-radius:8px}
 #stick{left:24px;bottom:calc(30px + env(safe-area-inset-bottom));width:110px;height:110px;border-radius:50%;border:2px solid #fff8}
 #knob{position:absolute;left:33px;top:33px;width:44px;height:44px;border-radius:50%;background:#fffb}
-#msg{top:70px;width:100%;text-align:center}
+#msg{top:88px;pointer-events:none;width:100%;text-align:center}
 </style>
 </head>
 <body>
@@ -22,7 +22,7 @@ button{border:2px solid #fff9;background:#1c2a3899;color:#fff;font:bold 15px Tah
 <div id="msg" class="ui">چپ: حرکت · راست: چرخاندن دوربین</div>
 <div id="stick" class="ui"><div id="knob"></div></div>
 <button id="jump">پرش</button>
-<button id="back">برگشت به ذخیره</button>
+<button id="back">چک‌پوینت</button><button id="menu" style="position:fixed;left:14px;top:62px;padding:6px 12px;border-radius:8px">منو</button><div id="coin" class="ui" style="top:52px;right:16px"></div>
 <script src="three.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
@@ -77,11 +77,11 @@ for(let i=0;i<45;i++){ // distant buildings for scale
   const o=new THREE.Mesh(new THREE.BoxGeometry(7,h,7),stone);
   o.position.set(Math.cos(a)*r,h/2,Math.sin(a)*r);S.add(o);
 }
-const N=240,movers=[],spinners=[],ZONES=['شروع','سکوهای متحرک','سکوهای ریزشی','تخته‌های پرتاب','یخ','میله‌های چرخان','آسانسورها','چالش نهایی'];
+const movers=[],spinners=[],ZONES=['شروع','سکوهای متحرک','سکوهای ریزشی','تخته‌های پرتاب','یخ','میله‌های چرخان','آسانسورها','چالش نهایی'];
 const ice=mat(tex('#bfe6f5','#7fb8d0'),.08,.3),red=mat(tex('#c4453a','#6e1f18'),.6,0),green=mat(tex('#3fae5a','#1d6b30'),.5,0),purple=mat(tex('#7b5ab5','#43306a'),.5,.3);
 let y=0;
-for(let i=1;i<=N;i++){
-  const a=i*.4,z0=Math.min(7,Math.floor((i-1)/30)),save=i%15===0,end=i===N;
+for(let i=1,done=false;!done;i++){
+  const a=i*.4,z0=Math.min(7,Math.floor(y/125)),save=i%15===0,end=y>=998&&Math.cos(a)>.96;done=end;
   let type='';
   if(!save&&!end&&i>3){
     const pick=z0===7?1+i%6:z0;
@@ -137,9 +137,9 @@ function deco(g,geo,m,x,py,z,sx,sy,sz){const o=new THREE.Mesh(geo,m);o.position.
 const trunk=std(0x6b4527),dark=std(0x4a3d38),cloud=std(0xffffff);
 BIO.forEach((b,k)=>{
   const acc=std(b[5],k===2||k>4),top=tops[k];
-  for(let i=0;i<9;i++){
+  for(let i=0;i<20;i++){
     const g=new THREE.Group(),a=i*.7+k,r=19+Math.random()*16,s=2+Math.random()*2.5;
-    g.position.set(Math.cos(a)*r,TOP*(k+(i+.5)/9)/8+2,Math.sin(a)*r);
+    g.position.set(Math.cos(a)*r,TOP*(k+(i+.5)/20)/8+2,Math.sin(a)*r);
     deco(g,rock,dark,0,-s*.8,0,s,s*1.6,s).rotation.x=Math.PI;
     deco(g,cyl,top,0,.1,0,s,.3,s);
     for(let j=0;j<3;j++){
@@ -219,6 +219,10 @@ function axis(k,h,d){
 }
 function step(dt){
   time+=dt;
+  if(sitting){if(jumpT>0){sitting=false;pos.x-=1.6;jumpT=0;}else return;}
+  if(Math.abs(pos.x-seat.x)<1.3&&Math.abs(pos.z-seat.z)<1&&Math.abs(pos.y-seat.y)<.8){
+    sitting=true;won=true;pos.copy(seat);vx=vz=vy=speed=0;face=-Math.PI/2;$('msg').textContent='بر تخت پادشاهی نشستی 👑';return;
+  }
   for(const m of movers){
     const q=m.b.o.position,s=Math.sin(time*1.3+m.p);
     let nx=m.x,nz=m.z,ny=m.b.y0;
@@ -254,9 +258,9 @@ function step(dt){
       pos.y=q.y+b.hy;ground=true;on=b;
       if(!was&&fall<-6){squash=1;puff(8);}
       if(b.type==='crumble'&&!b.t)b.t=dt;
-      if(b.save&&q.y>spawn.y){spawn.set(q.x,pos.y,q.z);$('msg').textContent='ذخیره شد ✓';}
+      if(b.save&&q.y>spawn.y){spawn.set(q.x,pos.y,q.z);D.spawn=[q.x,pos.y,q.z];store();$('msg').textContent='ذخیره شد ✓';}
       
-      if(b.end&&!won){won=true;$('msg').textContent='تبریک! به قله رسیدی 🏆';}
+      
     }else pos.y=q.y-b.hy-H;
     vy=0;
     if(ground&&b.type==='bounce'){vy=14;ground=false;on=null;puff(8);break;}
@@ -276,7 +280,7 @@ function animate(dt){
   P.rotation.y+=diff*Math.min(1,dt*14);
   const run=Math.min(1,speed/5),s=Math.sin(walk),idle=Math.sin(time*2.2);
   let pose;
-  if(won&&ground&&speed<.4){const d=Math.sin(time*9);pose=[0,0,.2,.2,-2.8+d*.4,-2.8-d*.4,-.3,-.3,0,Math.abs(d)*.18];}
+  if(sitting)pose=[-1.55,-1.55,1.55,1.55,-.5,-.5,-.8,-.8,-.05,-.28];
   else if(!ground&&vy>0)pose=[-1,.25,1.5,.3,-2.4,-2.4,-.4,-.4,.15,0];
   else if(!ground){const f=vy<-12?Math.sin(time*22):0;pose=[-.4+f*.6,-.2-f*.6,.7,.5,-1.6+f,-1.6-f,-.5,-.5,-.1,0];}
   else pose=[s*.9*run,-s*.9*run,Math.max(0,-Math.cos(walk))*1.4*run,Math.max(0,Math.cos(walk))*1.4*run,-s*run+idle*.05,s*run-idle*.05,-.2-run,-.2-run,.22*run,Math.abs(s)*.08*run+idle*.01];
@@ -293,17 +297,125 @@ function animate(dt){
     if(p.life<=0){S.remove(p.o);p.o.geometry.dispose();p.o.material.dispose();dust.splice(i,1);}
   }
 }
+// Saved data
+let D={coins:0,uses:3,spawn:null,own:{},wear:{}};
+try{Object.assign(D,JSON.parse(localStorage.getItem('sood')||'{}'));}catch(e){}
+const store=()=>{try{localStorage.setItem('sood',JSON.stringify(D));}catch(e){}};
+let playing=false,sitting=false;
+
+// Coins
+const coins=[],coinG=new THREE.CylinderGeometry(.32,.32,.07,20),coinM=new THREE.MeshStandardMaterial({color:0xffcc33,metalness:.8,roughness:.25,emissive:0x664400});
+boxes.forEach((b,i)=>{
+  if(i<2||i%3||b.type==='move'||b.type==='lift'||b.type==='spin')return;
+  const o=new THREE.Mesh(coinG,coinM);o.rotation.x=Math.PI/2;
+  o.position.set(b.o.position.x,b.y0+1.15,b.o.position.z);S.add(o);coins.push(o);
+});
+
+// Castle beside the last platform
+const L=boxes[boxes.length-1].o.position,cx=L.x+10.4,cz=L.z,fy=y+1;
+const wallM=mat(tex('#d8d2c4','#a39c8c'),.9,0),roofM=mat(tex('#7a2f4a','#4a1a2c'),.6,.2),carpet=mat(tex('#a11d2e','#7d1220'),1,0);
+const wall=(x,z,w,d,h,m)=>box(cx+x,fy+h/2,cz+z,w,h,d,m||wallM);
+box(cx,fy-.25,cz,16,.5,16,stone);
+wall(8,0,.6,16,5);wall(0,-8,16,.6,4);wall(0,8,16,.6,4);
+wall(-8,-5,.6,6,4);wall(-8,5,.6,6,4);
+for(const sx of [-8,8])for(const sz of [-8,8]){
+  wall(sx,sz,2,2,7);
+  const r=new THREE.Mesh(new THREE.ConeGeometry(1.8,3,8),roofM);r.position.set(cx+sx,fy+8.5,cz+sz);S.add(r);
+}
+const rug=new THREE.Mesh(new THREE.BoxGeometry(14,.03,2.4),carpet);rug.position.set(cx-1,fy+.02,cz);S.add(rug);
+const seat=new THREE.Vector3(cx+5.6,fy+.6,cz);
+wall(6,0,1.6,1.8,.6,gold);wall(7,0,.4,2,3,gold);wall(6,-1.1,1.4,.3,1.2,gold);wall(6,1.1,1.4,.3,1.2,gold);
+
+// Shop
+const shoes=legs.map(l=>mesh(new THREE.BoxGeometry(.24,.12,.34),0xeeeeee,l.low,0,-.33,.06));
+const parts={hair:[],shirt:[],pants:[],shoes};
+body.traverse(o=>{if(!o.material)return;const h=o.material.color.getHex&&o.material.color.getHex();
+  if(h===0x2a1a10)parts.hair.push(o);if(h===0xa8251b)parts.shirt.push(o);if(h===0x1d2c44)parts.pants.push(o);});
+const SHOP={hair:['مو',[0x2a1a10,0xe6c35c,0xb8452a,0x3d8bff]],shirt:['لباس',[0xa8251b,0x1f6fd1,0x22a35a,0x111111]],
+  pants:['شلوار',[0x1d2c44,0x222222,0x8a6a42,0x6a2fa0]],shoes:['کفش',[0xeeeeee,0xd62828,0x161616,0xffc400]]};
+function dress(){for(const k in SHOP){const c=D.wear[k]??SHOP[k][1][0];for(const o of parts[k])o.material.color.setHex(c);}}
+dress();
+
+// Menu
+const menu=document.createElement('div');
+menu.style.cssText='position:fixed;inset:0;z-index:9;background:#081426e6;color:#fff;overflow:auto;text-align:center;display:flex';
+document.body.appendChild(menu);
+const btn=(t,a,extra)=>`<button data-a="${a}" style="padding:10px 26px;margin:5px;border-radius:10px;${extra||''}">${t}</button>`;
+function show(shop){
+  playing=false;menu.style.display='flex';
+  let h=`<h2 style="margin:6px">${shop?'فروشگاه':'صعود'}</h2><div>سکه: ${D.coins.toLocaleString('fa')}</div>`;
+  if(shop){
+    for(const k in SHOP){
+      h+=`<div style="margin-top:6px">${SHOP[k][0]} `;
+      SHOP[k][1].forEach((c,i)=>{
+        const own=!i||D.own[k+i],on=(D.wear[k]??SHOP[k][1][0])===c;
+        h+=btn(on?'✓':own?'انتخاب':(i*5).toLocaleString('fa')+' سکه',k+':'+i,`background:#${c.toString(16).padStart(6,'0')};text-shadow:0 0 4px #000;padding:8px 14px`);
+      });
+      h+='</div>';
+    }
+    h+='<div>'+btn('بازگشت','home')+'</div>';
+  }else h+=btn('بازی','play')+btn('فروشگاه','shop')+btn('خروج','exit');
+  menu.innerHTML=`<div style="margin:auto">${h}</div>`;
+}
+function label(){$('back').textContent=D.uses>0?'چک‌پوینت ('+D.uses.toLocaleString('fa')+')':'۱۰ چک‌پوینت = ۱ سکه';}
+menu.onclick=e=>{
+  const a=e.target.dataset&&e.target.dataset.a;if(!a)return;
+  if(a==='play'){playing=true;menu.style.display='none';music();label();}
+  else if(a==='shop')show(true);
+  else if(a==='home')show();
+  else if(a==='exit'){store();if(window.Android)Android.exit();else window.close();}
+  else{
+    const [k,i]=a.split(':'),cost=i*5;
+    if(+i&&!D.own[k+i]){if(D.coins<cost)return;D.coins-=cost;D.own[k+i]=1;}
+    D.wear[k]=SHOP[k][1][i];dress();store();show(true);
+  }
+};
+
+// Calm generated music: slow chords with a soft melody
+let ac=null,beat=0;
+function tone(f,t,len,vol){
+  const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.value=f;
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+len*.3);g.gain.linearRampToValueAtTime(0,t+len);
+  o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+len);
+}
+function music(){
+  if(ac){ac.resume();return;}
+  ac=new (window.AudioContext||window.webkitAudioContext)();
+  const ch=[[130.8,196,329.6],[110,164.8,261.6],[87.3,174.6,220],[98,196,246.9]],mel=[523.3,587.3,659.3,784,880];
+  const tick=()=>{
+    const t=ac.currentTime+.05;
+    if(beat%4===0)for(const f of ch[(beat/4)%4])tone(f,t,4.6,.045);
+    if(Math.random()<.7)tone(mel[Math.floor(Math.random()*5)],t+.1,1.8,.035);
+    beat++;
+  };
+  tick();setInterval(()=>{if(ac.state==='running')tick();},1100);
+}
+window.bg=hidden=>{if(ac)hidden?ac.suspend():ac.resume();if(hidden)store();};
+
+function extras(dt){
+  for(const c of coins){
+    if(!c.userData.got){
+      c.rotation.z+=dt*3;
+      if(playing&&Math.abs(c.position.x-pos.x)<.7&&Math.abs(c.position.z-pos.z)<.7&&Math.abs(c.position.y-pos.y-.9)<1.1){c.userData.got=1;D.coins++;store();}
+    }
+    c.visible=!c.userData.got&&Math.abs(c.position.y-pos.y)<40;
+  }
+  for(const b of boxes)b.o.visible=Math.abs(b.o.position.y-pos.y)<45;
+  $('coin').textContent='سکه: '+D.coins.toLocaleString('fa');
+}
+if(D.spawn){spawn.set(...D.spawn);pos.copy(spawn);}
+show();
 let last=performance.now(),acc=0;
 function frame(now){
   let dt=Math.min((now-last)/1000,.05);last=now;
-  acc+=dt;while(acc>=1/120){step(1/120);acc-=1/120;}
+  if(playing)acc+=dt;while(acc>=1/120){step(1/120);acc-=1/120;}
   P.position.copy(pos);animate(Math.min((now-(frame.p||now))/1000,.05));frame.p=now;
   C.position.set(pos.x+Math.sin(yaw)*Math.cos(pitch)*6,pos.y+1.3+Math.sin(pitch)*6,pos.z+Math.cos(yaw)*Math.cos(pitch)*6);
   C.lookAt(pos.x,pos.y+1.3,pos.z);
   sun.position.set(pos.x+14,pos.y+28,pos.z+10);sun.target.position.copy(pos);
   const m=Math.round(pos.y);best=Math.max(best,m);
   $('h').textContent=m.toLocaleString('fa')+' متر (رکورد '+best.toLocaleString('fa')+')';
-  scenery(Math.min(.05,(now-(frame.s||now))/1000));frame.s=now;R.render(S,C);requestAnimationFrame(frame);
+  scenery(Math.min(.05,(now-(frame.s||now))/1000));frame.s=now;extras(.016);R.render(S,C);requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
@@ -333,7 +445,14 @@ cv.onpointerup=cv.onpointercancel=e=>{
   if(lk&&e.pointerId===lk.id)lk=null;
 };
 $('jump').onpointerdown=()=>jumpT=.15;
-$('back').onclick=()=>{pos.copy(spawn);vy=vx=vz=kx=kz=0;};
+$('back').onclick=()=>{
+  if(D.uses<1){
+    if(D.coins<1){$('msg').textContent='سکه نداری';return;}
+    D.coins--;D.uses=10;
+  }else{D.uses--;pos.copy(spawn);vy=vx=vz=kx=kz=0;sitting=false;}
+  store();label();
+};
+$('menu').onclick=()=>{store();input.x=input.y=0;show();};
 addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space')jumpT=.15;});
 addEventListener('keyup',e=>keys[e.code]=false);
 </script>
